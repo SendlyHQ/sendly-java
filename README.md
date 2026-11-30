@@ -1600,6 +1600,8 @@ can pick a `from` number.
 CreateCallRequest request = CreateCallRequest.builder()
     .to("+12025550143")
     .agentId("3c4d5e6f-7081-4293-a4b5-c6d7e8f90a1b")
+    .consent(CallConsent.of(CallConsent.PRIOR_EXPRESS_WRITTEN, "2026-11-02T15:04:05Z")
+        .withSource("Booking form"))       // required: the person agreed to be called
     .from("+15125550147")                 // optional with exactly one voice-enabled number
     .context("You are calling Jordan to confirm the 3pm appointment on Tuesday.")
     .metadata("crmId", "lead_8812")       // echoed on every read and in call.* webhooks

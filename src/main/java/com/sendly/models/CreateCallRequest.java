@@ -13,6 +13,7 @@ import java.util.Map;
  * CreateCallRequest request = CreateCallRequest.builder()
  *     .to("+15555550123")
  *     .agentId("3c4d5e6f-7081-4293-a4b5-c6d7e8f90a1b")
+ *     .consent(CallConsent.of(CallConsent.PRIOR_EXPRESS_WRITTEN, "2026-11-02T15:04:05Z"))
  *     .from("+15555550188")
  *     .context("You are calling Jordan to confirm the 3pm appointment on Tuesday.")
  *     .metadata("crmId", "lead_8812")
@@ -22,6 +23,7 @@ import java.util.Map;
 public class CreateCallRequest {
     private final String to;
     private final String agentId;
+    private final CallConsent consent;
     private final String from;
     private final String context;
     private final Map<String, String> metadata;
@@ -29,6 +31,7 @@ public class CreateCallRequest {
     private CreateCallRequest(Builder builder) {
         this.to = builder.to;
         this.agentId = builder.agentId;
+        this.consent = builder.consent;
         this.from = builder.from;
         this.context = builder.context;
         this.metadata = builder.metadata.isEmpty() ? null : new LinkedHashMap<>(builder.metadata);
@@ -36,6 +39,7 @@ public class CreateCallRequest {
 
     public String getTo() { return to; }
     public String getAgentId() { return agentId; }
+    public CallConsent getConsent() { return consent; }
     public String getFrom() { return from; }
     public String getContext() { return context; }
     public Map<String, String> getMetadata() { return metadata; }
@@ -45,6 +49,7 @@ public class CreateCallRequest {
         JsonObject o = new JsonObject();
         if (to != null) o.addProperty("to", to);
         if (agentId != null) o.addProperty("agentId", agentId);
+        if (consent != null) o.add("consent", consent.toJson());
         if (from != null) o.addProperty("from", from);
         if (context != null) o.addProperty("context", context);
         if (metadata != null) {
@@ -62,6 +67,7 @@ public class CreateCallRequest {
     public static class Builder {
         private String to;
         private String agentId;
+        private CallConsent consent;
         private String from;
         private String context;
         private final Map<String, String> metadata = new LinkedHashMap<>();
@@ -75,6 +81,17 @@ public class CreateCallRequest {
         /** The AI agent that talks on the call. Required: an API-placed call has no human on the line. */
         public Builder agentId(String agentId) {
             this.agentId = agentId;
+            return this;
+        }
+
+        /**
+         * Your attestation that the person agreed to be called. Required,
+         * because an AI agent (Sendly's or your own) handles every call
+         * placed over the API; a call without it is refused with
+         * {@code consent_required} (400).
+         */
+        public Builder consent(CallConsent consent) {
+            this.consent = consent;
             return this;
         }
 

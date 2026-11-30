@@ -7,6 +7,7 @@ import com.sendly.exceptions.ValidationException;
 import com.sendly.models.Call;
 import com.sendly.models.CallListResponse;
 import com.sendly.models.CallRecording;
+import com.sendly.models.CallConsent;
 import com.sendly.models.CreateCallRequest;
 import com.sendly.models.IdempotentRequestOptions;
 import com.sendly.models.ListCallsOptions;
@@ -99,6 +100,11 @@ public class CallsResource {
         }
         if (request.getAgentId() == null || request.getAgentId().trim().isEmpty()) {
             throw new ValidationException("An 'agentId' is required: calls placed over the API are answered by an AI agent");
+        }
+        CallConsent consent = request.getConsent();
+        if (consent == null || consent.getType() == null || consent.getType().trim().isEmpty()
+                || consent.getCapturedAt() == null || consent.getCapturedAt().trim().isEmpty()) {
+            throw new ValidationException("A 'consent' with type and capturedAt is required: an AI agent handles every call placed over the API");
         }
 
         JsonObject response = client.post("/calls", request.toJson(), idempotencyKeyOf(options));

@@ -8,6 +8,7 @@ import com.sendly.exceptions.*;
 import com.sendly.models.Call;
 import com.sendly.models.CallBilling;
 import com.sendly.models.CallChannel;
+import com.sendly.models.CallConsent;
 import com.sendly.models.CallDirection;
 import com.sendly.models.CallErrorCode;
 import com.sendly.models.CallHandledBy;
@@ -44,6 +45,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class CallsTest {
     private static final String CALL_ID = "6f1c2d3e-4a5b-4c6d-8e9f-0a1b2c3d4e5f";
     private static final String AGENT_ID = "3c4d5e6f-7081-4293-a4b5-c6d7e8f90a1b";
+    private static final CallConsent CONSENT = CallConsent.of(CallConsent.PRIOR_EXPRESS, "2026-11-02T15:04:05Z");
 
     private static final String RINGING_CALL_JSON =
         "{\"id\":\"" + CALL_ID + "\",\"object\":\"call\",\"kind\":\"pstn\",\"direction\":\"outbound\"," +
@@ -108,7 +110,7 @@ class CallsTest {
     }
 
     private static CreateCallRequest.Builder minimalCreate() {
-        return CreateCallRequest.builder().to("+15555550123").agentId(AGENT_ID);
+        return CreateCallRequest.builder().to("+15555550123").agentId(AGENT_ID).consent(CONSENT);
     }
 
     // ==================== create() Tests ====================
@@ -120,6 +122,7 @@ class CallsTest {
         Call call = client.calls().create(CreateCallRequest.builder()
                 .to("+15555550123")
                 .agentId(AGENT_ID)
+                .consent(CallConsent.of(CallConsent.PRIOR_EXPRESS_WRITTEN, "2026-11-02T15:04:05Z").withSource("Booking form"))
                 .from("+15555550188")
                 .context("You are calling Jordan to confirm the 3pm appointment on Tuesday.")
                 .metadata("crmId", "lead_8812")
@@ -159,7 +162,11 @@ class CallsTest {
         assertEquals("+15555550188", body.get("from").getAsString());
         assertEquals("You are calling Jordan to confirm the 3pm appointment on Tuesday.", body.get("context").getAsString());
         assertEquals("lead_8812", body.getAsJsonObject("metadata").get("crmId").getAsString());
-        assertEquals(5, body.size());
+        JsonObject consent = body.getAsJsonObject("consent");
+        assertEquals("prior_express_written", consent.get("type").getAsString());
+        assertEquals("2026-11-02T15:04:05Z", consent.get("capturedAt").getAsString());
+        assertEquals("Booking form", consent.get("source").getAsString());
+        assertEquals(6, body.size());
     }
 
     @Test
@@ -174,6 +181,16 @@ class CallsTest {
         assertFalse(body.has("from"));
         assertFalse(body.has("context"));
         assertFalse(body.has("metadata"));
+        assertEquals(2, body.getAsJsonObject("consent").size());
+    }
+
+    @Test
+    void testCreate_missingConsent_throwsValidationException() {
+        assertThrows(ValidationException.class, () ->
+                client.calls().create(CreateCallRequest.builder().to("+15555550123").agentId(AGENT_ID).build()));
+        assertThrows(ValidationException.class, () ->
+                client.calls().create(minimalCreate().consent(CallConsent.of(CallConsent.PRIOR_EXPRESS, null)).build()));
+        assertEquals(0, mockServer.getRequestCount());
     }
 
     @Test
@@ -205,9 +222,9 @@ class CallsTest {
     @Test
     void testCreate_missingTo_throwsValidationException() {
         assertThrows(ValidationException.class, () ->
-                client.calls().create(CreateCallRequest.builder().agentId(AGENT_ID).build()));
+                client.calls().create(CreateCallRequest.builder().agentId(AGENT_ID).consent(CONSENT).build()));
         assertThrows(ValidationException.class, () ->
-                client.calls().create(CreateCallRequest.builder().to("  ").agentId(AGENT_ID).build()));
+                client.calls().create(CreateCallRequest.builder().to("  ").agentId(AGENT_ID).consent(CONSENT).build()));
         assertEquals(0, mockServer.getRequestCount());
     }
 
