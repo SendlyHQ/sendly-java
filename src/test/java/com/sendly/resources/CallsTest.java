@@ -22,6 +22,10 @@ import com.sendly.models.CallTransfer;
 import com.sendly.models.CallTransferFailureReason;
 import com.sendly.models.CallTransferStatus;
 import com.sendly.models.CreateCallRequest;
+import com.sendly.models.CallConnect;
+import com.sendly.models.ClickToCallRequest;
+import com.sendly.models.HumanCall;
+import com.sendly.models.ScheduleCallRequest;
 import com.sendly.models.IdempotentRequestOptions;
 import com.sendly.models.ListCallsOptions;
 import com.sendly.models.OwnedNumber;
@@ -312,6 +316,312 @@ class CallsTest {
 
         assertEquals(CallErrorCode.VOICE_NOT_ENABLED, e.getApiErrorCode());
         assertEquals("Voice is not enabled for your account.", e.getMessage());
+    }
+
+    // ==================== clickToCall() Tests ====================
+
+    private static final String HUMAN_BROWSER_CALL_JSON =
+        "{\"id\":\"" + CALL_ID + "\",\"object\":\"call\",\"kind\":\"pstn\",\"direction\":\"outbound\"," +
+        "\"status\":\"ringing\",\"handledBy\":\"dashboard\",\"agentId\":null," +
+        "\"from\":\"+15555550188\",\"to\":\"+15555550123\",\"callerName\":\"Dana\",\"calleeName\":\"+15555550123\"," +
+        "\"startedAt\":\"2026-09-12T14:03:11.000Z\",\"answeredAt\":null,\"endedAt\":null," +
+        "\"durationSecs\":0,\"creditsCharged\":0,\"billing\":\"metered\",\"hangupClass\":null," +
+        "\"recordingStatus\":null,\"metadata\":{\"leadId\":\"lead_8812\"}," +
+        "\"connect\":{\"type\":\"browser\",\"number\":null,\"answeredAt\":null}," +
+        "\"join\":{\"token\":\"join-token-placeholder\",\"url\":\"wss://voice.example.com\",\"expiresAt\":\"2026-09-12T14:13:11.000Z\"}}";
+
+    private static final String HUMAN_PHONE_CALL_JSON = HUMAN_BROWSER_CALL_JSON
+        .replace("\"connect\":{\"type\":\"browser\",\"number\":null,", "\"connect\":{\"type\":\"phone\",\"number\":\"+15555550142\",")
+        .replaceAll("\"join\":\\{[^}]*\\}", "\"join\":null");
+
+    @Test
+    void testClickToCall_browser_returnsJoinToken() throws Exception {
+        mockServer.enqueue(created(HUMAN_BROWSER_CALL_JSON));
+
+        HumanCall call = client.calls().clickToCall(ClickToCallRequest.builder()
+                .to("+15555550123")
+                .browser("Dana")
+                .metadata("leadId", "lead_8812")
+                .build());
+
+        assertEquals(CALL_ID, call.getId());
+        assertEquals(CallHandledBy.DASHBOARD, call.getHandledBy());
+        assertNotNull(call.getJoin());
+        assertEquals("join-token-placeholder", call.getJoin().getToken());
+        assertEquals("wss://voice.example.com", call.getJoin().getUrl());
+        assertEquals("2026-09-12T14:13:11.000Z", call.getJoin().getExpiresAt());
+        assertEquals(CallConnect.BROWSER, call.getConnect().getType());
+        assertNull(call.getConnect().getNumber());
+
+        RecordedRequest request = mockServer.takeRequest();
+        assertEquals("POST", request.getMethod());
+        assertTrue(request.getPath().endsWith("/calls"));
+        assertTrue(request.getHeader("Idempotency-Key").startsWith("sendly-java-retry-"));
+        JsonObject body = bodyOf(request);
+        assertEquals("+15555550123", body.get("to").getAsString());
+        JsonObject connect = body.getAsJsonObject("connect");
+        assertEquals("browser", connect.get("type").getAsString());
+        assertEquals("Dana", connect.get("name").getAsString());
+        assertFalse(connect.has("number"));
+        assertEquals("lead_8812", body.getAsJsonObject("metadata").get("leadId").getAsString());
+        assertEquals(3, body.size());
+    }
+
+    @Test
+    void testClickToCall_phone_sendsEveryOption() throws Exception {
+        mockServer.enqueue(created(HUMAN_PHONE_CALL_JSON));
+
+        HumanCall call = client.calls().clickToCall(ClickToCallRequest.builder()
+                .to("+15555550123")
+                .phone("+15555550142")
+                .from("+15555550188")
+                .record(true)
+                .maxDurationSecs(900)
+                .consent(CONSENT)
+                .build(), new IdempotentRequestOptions("ctc-1"));
+
+        assertNull(call.getJoin());
+        assertEquals(CallConnect.PHONE, call.getConnect().getType());
+        assertEquals("+15555550142", call.getConnect().getNumber());
+
+        RecordedRequest request = mockServer.takeRequest();
+        assertEquals("ctc-1", request.getHeader("Idempotency-Key"));
+        JsonObject body = bodyOf(request);
+        JsonObject connect = body.getAsJsonObject("connect");
+        assertEquals("phone", connect.get("type").getAsString());
+        assertEquals("+15555550142", connect.get("number").getAsString());
+        assertEquals("+15555550188", body.get("from").getAsString());
+        assertTrue(body.get("record").getAsBoolean());
+        assertEquals(900, body.get("maxDurationSecs").getAsInt());
+        assertEquals("prior_express", body.getAsJsonObject("consent").get("type").getAsString());
+    }
+
+    @Test
+    void testClickToCall_invalid_throwsValidationException() {
+        assertThrows(ValidationException.class, () -> client.calls().clickToCall(null));
+        assertThrows(ValidationException.class, () ->
+                client.calls().clickToCall(ClickToCallRequest.builder().browser().build()));
+        assertThrows(ValidationException.class, () ->
+                client.calls().clickToCall(ClickToCallRequest.builder().to("+15555550123").build()));
+        assertThrows(ValidationException.class, () ->
+                client.calls().clickToCall(ClickToCallRequest.builder().to("+15555550123").phone(" ").build()));
+        assertThrows(ValidationException.class, () -> client.calls().joinToken(""));
+        assertEquals(0, mockServer.getRequestCount());
+    }
+
+    @Test
+    void testClickToCall_404HumanCallsNotEnabled_throwsNotFoundException() {
+        mockServer.enqueue(apiError(404, "human_calls_not_enabled", "Calls you take yourself over the API aren't enabled for this workspace yet."));
+
+        NotFoundException e = assertThrows(NotFoundException.class, () ->
+                client.calls().clickToCall(ClickToCallRequest.builder().to("+15555550123").browser().build()));
+
+        assertEquals(CallErrorCode.HUMAN_CALLS_NOT_ENABLED, e.getApiErrorCode());
+    }
+
+    @Test
+    void testJoinToken_postsToTokenPath() throws Exception {
+        mockServer.enqueue(TestHelpers.mockSuccess(HUMAN_BROWSER_CALL_JSON));
+
+        HumanCall call = client.calls().joinToken(CALL_ID);
+
+        assertEquals("join-token-placeholder", call.getJoin().getToken());
+        RecordedRequest request = mockServer.takeRequest();
+        assertEquals("POST", request.getMethod());
+        assertTrue(request.getPath().endsWith("/calls/" + CALL_ID + "/token"));
+    }
+
+    @Test
+    void testJoinToken_409_carriesCode() {
+        mockServer.enqueue(apiError(409, "call_not_joinable", "Only calls placed with connect type browser can be joined from a browser."));
+        mockServer.enqueue(apiError(409, "call_ended", "This call has already ended."));
+
+        SendlyException notJoinable = assertThrows(SendlyException.class, () -> client.calls().joinToken(CALL_ID));
+        SendlyException ended = assertThrows(SendlyException.class, () -> client.calls().joinToken(CALL_ID));
+
+        assertEquals(409, notJoinable.getStatusCode());
+        assertEquals(CallErrorCode.CALL_NOT_JOINABLE, notJoinable.getApiErrorCode());
+        assertEquals(CallErrorCode.CALL_ENDED, ended.getApiErrorCode());
+    }
+
+    @Test
+    void testGet_agentCall_hasNoConnect() throws Exception {
+        mockServer.enqueue(TestHelpers.mockSuccess(RINGING_CALL_JSON));
+
+        assertNull(client.calls().get(CALL_ID).getConnect());
+    }
+
+    // ==================== schedule() / cancel() / reschedule() Tests ====================
+
+    private static final String SCHEDULED_CALL_JSON = HUMAN_PHONE_CALL_JSON
+        .replace("\"status\":\"ringing\"", "\"status\":\"scheduled\"")
+        .replace("\"recordingStatus\":null,", "\"recordingStatus\":null,\"scheduledAt\":\"2026-12-02T15:00:00.000Z\",");
+
+    private static final String SCHEDULE_CANCELLED_CALL_JSON = SCHEDULED_CALL_JSON
+        .replace("\"status\":\"scheduled\"", "\"status\":\"cancelled\"")
+        .replace("\"billing\":\"metered\",\"hangupClass\":null", "\"billing\":\"unbilled\",\"hangupClass\":\"schedule_cancelled\"");
+
+    @Test
+    void testSchedule_sendsScheduledAtAndPhoneConnect() throws Exception {
+        mockServer.enqueue(created(SCHEDULED_CALL_JSON));
+
+        HumanCall call = client.calls().schedule(ScheduleCallRequest.builder()
+                .to("+15555550123")
+                .phone("+15555550142", "Dana")
+                .scheduledAt("2026-12-02T15:00:00Z")
+                .remindBySms(true)
+                .build());
+
+        assertEquals(CallStatus.SCHEDULED, call.getStatus());
+        assertEquals("2026-12-02T15:00:00.000Z", call.getScheduledAt());
+        assertNull(call.getJoin());
+        assertEquals(CallConnect.PHONE, call.getConnect().getType());
+
+        RecordedRequest request = mockServer.takeRequest();
+        assertEquals("POST", request.getMethod());
+        assertTrue(request.getPath().endsWith("/calls"));
+        assertTrue(request.getHeader("Idempotency-Key").startsWith("sendly-java-retry-"));
+        JsonObject body = bodyOf(request);
+        assertEquals("+15555550123", body.get("to").getAsString());
+        JsonObject connect = body.getAsJsonObject("connect");
+        assertEquals("phone", connect.get("type").getAsString());
+        assertEquals("+15555550142", connect.get("number").getAsString());
+        assertEquals("Dana", connect.get("name").getAsString());
+        assertEquals("2026-12-02T15:00:00Z", body.get("scheduledAt").getAsString());
+        assertTrue(body.get("remindBySms").getAsBoolean());
+        assertEquals(4, body.size());
+    }
+
+    @Test
+    void testSchedule_sendsEveryOption() throws Exception {
+        mockServer.enqueue(created(SCHEDULED_CALL_JSON));
+
+        client.calls().schedule(ScheduleCallRequest.builder()
+                .to("+15555550123")
+                .phone("+15555550142")
+                .scheduledAt("2026-12-02T15:00:00Z")
+                .from("+15555550188")
+                .record(false)
+                .maxDurationSecs(900)
+                .consent(CONSENT)
+                .metadata("leadId", "lead_8812")
+                .build(), new IdempotentRequestOptions("sched-1"));
+
+        RecordedRequest request = mockServer.takeRequest();
+        assertEquals("sched-1", request.getHeader("Idempotency-Key"));
+        JsonObject body = bodyOf(request);
+        assertFalse(body.has("remindBySms"));
+        assertFalse(body.getAsJsonObject("connect").has("name"));
+        assertEquals("+15555550188", body.get("from").getAsString());
+        assertFalse(body.get("record").getAsBoolean());
+        assertEquals(900, body.get("maxDurationSecs").getAsInt());
+        assertEquals("prior_express", body.getAsJsonObject("consent").get("type").getAsString());
+        assertEquals("lead_8812", body.getAsJsonObject("metadata").get("leadId").getAsString());
+    }
+
+    @Test
+    void testSchedule_invalid_throwsValidationException() {
+        assertThrows(ValidationException.class, () -> client.calls().schedule(null));
+        assertThrows(ValidationException.class, () -> client.calls().schedule(ScheduleCallRequest.builder()
+                .phone("+15555550142").scheduledAt("2026-12-02T15:00:00Z").build()));
+        assertThrows(ValidationException.class, () -> client.calls().schedule(ScheduleCallRequest.builder()
+                .to("+15555550123").scheduledAt("2026-12-02T15:00:00Z").build()));
+        assertThrows(ValidationException.class, () -> client.calls().schedule(ScheduleCallRequest.builder()
+                .to("+15555550123").phone("+15555550142").build()));
+        assertThrows(ValidationException.class, () -> client.calls().cancel(""));
+        assertThrows(ValidationException.class, () -> client.calls().reschedule(CALL_ID, " "));
+        assertThrows(ValidationException.class, () -> client.calls().reschedule("", "2026-12-02T15:00:00Z"));
+        assertEquals(0, mockServer.getRequestCount());
+    }
+
+    @Test
+    void testSchedule_422OutsideCallingHours_carriesCode() {
+        mockServer.enqueue(apiError(422, "outside_calling_hours", "Calls can only be placed between 8am and 9pm."));
+
+        SendlyException e = assertThrows(SendlyException.class, () -> client.calls().schedule(ScheduleCallRequest.builder()
+                .to("+15555550123").phone("+15555550142").scheduledAt("2026-12-02T03:00:00Z").build()));
+
+        assertEquals(422, e.getStatusCode());
+        assertEquals(CallErrorCode.OUTSIDE_CALLING_HOURS, e.getApiErrorCode());
+    }
+
+    @Test
+    void testCancel_postsToCancelPathWithIdempotencyKey() throws Exception {
+        mockServer.enqueue(TestHelpers.mockSuccess(SCHEDULE_CANCELLED_CALL_JSON));
+
+        Call call = client.calls().cancel(CALL_ID);
+
+        assertEquals(CallStatus.CANCELLED, call.getStatus());
+        assertEquals("schedule_cancelled", call.getHangupClass());
+        assertEquals("2026-12-02T15:00:00.000Z", call.getScheduledAt());
+        RecordedRequest request = mockServer.takeRequest();
+        assertEquals("POST", request.getMethod());
+        assertTrue(request.getPath().endsWith("/calls/" + CALL_ID + "/cancel"));
+        assertTrue(request.getHeader("Idempotency-Key").startsWith("sendly-java-retry-"));
+        assertEquals(0, bodyOf(request).size());
+    }
+
+    @Test
+    void testCancel_suppliedIdempotencyKey() throws Exception {
+        mockServer.enqueue(TestHelpers.mockSuccess(SCHEDULE_CANCELLED_CALL_JSON));
+
+        client.calls().cancel(CALL_ID, new IdempotentRequestOptions("cancel-1"));
+
+        assertEquals("cancel-1", mockServer.takeRequest().getHeader("Idempotency-Key"));
+    }
+
+    @Test
+    void testCancel_409CallNotScheduled_carriesCode() {
+        mockServer.enqueue(apiError(409, "call_not_scheduled", "This call is no longer scheduled."));
+
+        SendlyException e = assertThrows(SendlyException.class, () -> client.calls().cancel(CALL_ID));
+
+        assertEquals(409, e.getStatusCode());
+        assertEquals(CallErrorCode.CALL_NOT_SCHEDULED, e.getApiErrorCode());
+    }
+
+    @Test
+    void testReschedule_patchesOnlyScheduledAt() throws Exception {
+        mockServer.enqueue(TestHelpers.mockSuccess(SCHEDULED_CALL_JSON
+                .replace("2026-12-02T15:00:00.000Z", "2026-12-03T16:30:00.000Z")));
+
+        Call call = client.calls().reschedule(CALL_ID, "2026-12-03T16:30:00Z");
+
+        assertEquals(CallStatus.SCHEDULED, call.getStatus());
+        assertEquals("2026-12-03T16:30:00.000Z", call.getScheduledAt());
+        RecordedRequest request = mockServer.takeRequest();
+        assertEquals("PATCH", request.getMethod());
+        assertTrue(request.getPath().endsWith("/calls/" + CALL_ID));
+        JsonObject body = bodyOf(request);
+        assertEquals("2026-12-03T16:30:00Z", body.get("scheduledAt").getAsString());
+        assertEquals(1, body.size());
+    }
+
+    @Test
+    void testReschedule_suppliedIdempotencyKey() throws Exception {
+        mockServer.enqueue(TestHelpers.mockSuccess(SCHEDULED_CALL_JSON));
+
+        client.calls().reschedule(CALL_ID, "2026-12-02T15:00:00Z", new IdempotentRequestOptions("resched-1"));
+
+        assertEquals("resched-1", mockServer.takeRequest().getHeader("Idempotency-Key"));
+    }
+
+    @Test
+    void testGet_agentCall_hasNoScheduledAt() throws Exception {
+        mockServer.enqueue(TestHelpers.mockSuccess(RINGING_CALL_JSON));
+
+        assertNull(client.calls().get(CALL_ID).getScheduledAt());
+    }
+
+    @Test
+    void testList_scheduledFilter() throws Exception {
+        mockServer.enqueue(TestHelpers.mockSuccess(
+                "{\"data\":[" + SCHEDULED_CALL_JSON + "],\"pagination\":{\"total\":1,\"limit\":50,\"offset\":0,\"hasMore\":false}}"));
+
+        CallListResponse page = client.calls().list(ListCallsOptions.builder().status(CallStatus.SCHEDULED).build());
+
+        assertEquals(CallStatus.SCHEDULED, page.getData().get(0).getStatus());
+        assertTrue(mockServer.takeRequest().getPath().contains("status=scheduled"));
     }
 
     // ==================== list() Tests ====================

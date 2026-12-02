@@ -26,6 +26,7 @@ import com.sendly.resources.RcsResource;
 import com.sendly.resources.ShortCodesResource;
 import com.sendly.resources.CallsResource;
 import com.sendly.resources.VoiceResource;
+import com.sendly.resources.EmbedResource;
 import okhttp3.*;
 import okio.BufferedSink;
 
@@ -93,6 +94,7 @@ public class Sendly {
     private final ShortCodesResource shortCodes;
     private final CallsResource calls;
     private final VoiceResource voice;
+    private final EmbedResource embed;
 
     /**
      * Create a new Sendly client with default settings.
@@ -151,6 +153,7 @@ public class Sendly {
         this.shortCodes = new ShortCodesResource(this);
         this.calls = new CallsResource(this);
         this.voice = new VoiceResource(this);
+        this.embed = new EmbedResource(this);
     }
 
     /**
@@ -369,6 +372,23 @@ public class Sendly {
      */
     public VoiceResource voice() {
         return voice;
+    }
+
+    /**
+     * Get the Embed resource (Sendly components inside your own app).
+     *
+     * <pre>{@code
+     * EmbedSession session = client.embed().createSession(CreateEmbedSessionRequest.builder()
+     *     .component(EmbedSession.COMPONENT_INBOX)
+     *     .allowedOrigin("https://crm.example.com")
+     *     .build());
+     * String iframeSrc = session.getUrls().get("inbox");
+     * }</pre>
+     *
+     * @return Embed resource
+     */
+    public EmbedResource embed() {
+        return embed;
     }
 
     /**

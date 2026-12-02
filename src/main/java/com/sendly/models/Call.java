@@ -42,9 +42,14 @@ public class Call {
     private final String agentKind;
     private final boolean agentFallback;
     private final CallTransfer transfer;
+    private final JsonObject forwarding;
     private final String recordingStatus;
     private final Map<String, String> metadata;
     private final List<CallTranscriptLine> transcript;
+    private final CallConnect connect;
+    private final String scheduledAt;
+    private final CallSummary summary;
+    private final CallHandover handover;
 
     /**
      * Create a Call from a JSON object.
@@ -74,7 +79,12 @@ public class Call {
                 && json.get("agentFallback").getAsBoolean();
         this.transfer = json.has("transfer") && json.get("transfer").isJsonObject()
                 ? new CallTransfer(json.getAsJsonObject("transfer")) : null;
+        this.forwarding = json.has("forwarding") && json.get("forwarding").isJsonObject()
+                ? json.getAsJsonObject("forwarding") : null;
         this.recordingStatus = getStringOrNull(json, "recordingStatus");
+        this.connect = json.has("connect") && json.get("connect").isJsonObject()
+                ? new CallConnect(json.getAsJsonObject("connect")) : null;
+        this.scheduledAt = getStringOrNull(json, "scheduledAt");
 
         Map<String, String> meta = new LinkedHashMap<>();
         if (json.has("metadata") && json.get("metadata").isJsonObject()) {
@@ -99,6 +109,10 @@ public class Call {
         } else {
             this.transcript = null;
         }
+        this.summary = json.has("summary") && json.get("summary").isJsonObject()
+                ? new CallSummary(json.getAsJsonObject("summary")) : null;
+        this.handover = json.has("handover") && json.get("handover").isJsonObject()
+                ? new CallHandover(json.getAsJsonObject("handover")) : null;
     }
 
     private static String getStringOrNull(JsonObject json, String key) {
@@ -203,7 +217,16 @@ public class Call {
         return billing;
     }
 
-    /** Why the call ended, or {@code null} while live. Unrecognised reasons are reported as {@code "ended"}. */
+    /**
+     * Why the call ended, or {@code null} while live. Unrecognised reasons
+     * are reported as {@code "ended"}. A scheduled call that is cancelled, or
+     * fails a check at its time, ends with {@code "schedule_cancelled"},
+     * {@code "outside_calling_hours"}, {@code "do_not_call"},
+     * {@code "insufficient_credits"}, {@code "lines_busy"},
+     * {@code "daily_call_limit"}, {@code "calls_not_enabled"},
+     * {@code "account_suspended"}, {@code "key_revoked"},
+     * {@code "member_removed"} or {@code "permission_removed"}.
+     */
     public String getHangupClass() {
         return hangupClass;
     }
@@ -234,6 +257,15 @@ public class Call {
         return transfer;
     }
 
+    /**
+     * What happened to a call the number forwarded to another phone, or
+     * {@code null} for any other call: {@code to}, {@code outcome},
+     * {@code voicemailTaken} and {@code missedCallText}.
+     */
+    public JsonObject getForwarding() {
+        return forwarding;
+    }
+
     /** {@code null}, {@code "recording"}, {@code "ready"} or {@code "failed"}; see {@link CallRecordingStatus}. */
     public String getRecordingStatus() {
         return recordingStatus;
@@ -251,6 +283,39 @@ public class Call {
      */
     public List<CallTranscriptLine> getTranscript() {
         return transcript;
+    }
+
+    /**
+     * How the person joins a call placed with {@code calls().clickToCall()},
+     * or {@code null} on every other call.
+     */
+    public CallConnect getConnect() {
+        return connect;
+    }
+
+    /**
+     * When Sendly rings your phone for a call placed with
+     * {@code calls().schedule()} (ISO 8601), or {@code null} on every other
+     * call. Present before and after the call rings.
+     */
+    public String getScheduledAt() {
+        return scheduledAt;
+    }
+
+    /**
+     * The call's AI notes (preview). Only populated by {@code calls().get(id)}
+     * once call summaries are switched on; {@code null} otherwise.
+     */
+    public CallSummary getSummary() {
+        return summary;
+    }
+
+    /**
+     * The agent's warm handover to a person (preview). Only populated by
+     * {@code calls().get(id)} when the agent handed the call over.
+     */
+    public CallHandover getHandover() {
+        return handover;
     }
 
     @Override

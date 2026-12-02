@@ -8,8 +8,11 @@ import com.sendly.models.CreateVoiceAgentRequest;
 import com.sendly.models.DeletedVoiceAgent;
 import com.sendly.models.EmergencyAddress;
 import com.sendly.models.IdempotentRequestOptions;
+import com.sendly.models.SetVoiceForwardingRequest;
 import com.sendly.models.TestVoiceAgentRequest;
+import com.sendly.models.VoiceForwarding;
 import com.sendly.models.UpdateVoiceAgentRequest;
+import com.sendly.models.VoiceCallSummarySettings;
 import com.sendly.models.UpdateVoiceNumberRequest;
 import com.sendly.models.VoiceAgent;
 import com.sendly.models.VoiceAgentListResponse;
@@ -67,11 +70,20 @@ public class VoiceResource {
     private final Numbers numbers;
     private final Agents agents;
     private final Voices voices;
+    private final CallSummaries callSummaries;
 
     public VoiceResource(Sendly client) {
         this.numbers = new Numbers(client);
         this.agents = new Agents(client);
         this.voices = new Voices(client);
+        this.callSummaries = new CallSummaries(client);
+    }
+
+    /**
+     * Whether AI notes are written after each answered call (preview).
+     */
+    public CallSummaries callSummaries() {
+        return callSummaries;
     }
 
     /**
@@ -178,6 +190,84 @@ public class VoiceResource {
             }
 
             JsonObject response = client.patch(path, request.toJson(), idempotencyKeyOf(options));
+            return new VoiceNumber(response);
+        }
+
+        /**
+         * Get where a number forwards its calls. Needs the {@code calls:read}
+         * scope and call forwarding switched on for the workspace.
+         *
+         * @param number The number's id or its E.164 phone number
+         * @return The forwarding settings
+         * @throws SendlyException if the request fails; 404
+         *         {@code forwarding_not_enabled}, {@code number_not_found} or
+         *         {@code forwarding_not_found}
+         */
+        public VoiceForwarding getForwarding(String number) throws SendlyException {
+            JsonObject response = client.get(numberPath(number) + "/forwarding", null);
+            return new VoiceForwarding(response);
+        }
+
+        /**
+         * Forward a number's calls to another phone, with voicemail and a
+         * missed-call text for callers nobody answers. Saving turns
+         * forwarding on: voice is switched on and the mode becomes
+         * {@link VoiceMode#FORWARD}. Needs a live key and {@code calls:write}.
+         *
+         * @param number  The number's id or its E.164 phone number
+         * @param request The settings; {@code forwardTo} is required
+         * @return The saved settings
+         * @throws SendlyException if the request fails; 400
+         *         {@code invalid_request} or {@code invalid_forward_to}, 404
+         *         {@code forwarding_not_enabled} or {@code number_not_found}
+         */
+        public VoiceForwarding setForwarding(String number, SetVoiceForwardingRequest request) throws SendlyException {
+            return setForwarding(number, request, null);
+        }
+
+        /**
+         * Forward a number's calls, with per-call options.
+         *
+         * @param number  The number's id or its E.164 phone number
+         * @param request The settings; {@code forwardTo} is required
+         * @param options Per-call options (optional idempotency key)
+         * @return The saved settings
+         * @throws SendlyException if the request fails
+         */
+        public VoiceForwarding setForwarding(String number, SetVoiceForwardingRequest request, IdempotentRequestOptions options) throws SendlyException {
+            String path = numberPath(number) + "/forwarding";
+            if (request == null) {
+                throw new ValidationException("Request is required");
+            }
+            requireText(request.getForwardTo(), "A 'forwardTo' phone number is required");
+
+            JsonObject response = client.put(path, request.toJson(), idempotencyKeyOf(options));
+            return new VoiceForwarding(response);
+        }
+
+        /**
+         * Stop forwarding a number's calls and remove its settings. A number
+         * that was forwarding goes back to ringing the dashboard.
+         *
+         * @param number The number's id or its E.164 phone number
+         * @return The number after the change
+         * @throws SendlyException if the request fails; 404
+         *         {@code forwarding_not_found}
+         */
+        public VoiceNumber deleteForwarding(String number) throws SendlyException {
+            return deleteForwarding(number, null);
+        }
+
+        /**
+         * Stop forwarding a number's calls, with per-call options.
+         *
+         * @param number  The number's id or its E.164 phone number
+         * @param options Per-call options (optional idempotency key)
+         * @return The number after the change
+         * @throws SendlyException if the request fails
+         */
+        public VoiceNumber deleteForwarding(String number, IdempotentRequestOptions options) throws SendlyException {
+            JsonObject response = client.delete(numberPath(number) + "/forwarding", idempotencyKeyOf(options));
             return new VoiceNumber(response);
         }
 
@@ -475,6 +565,56 @@ public class VoiceResource {
         public VoiceListResponse list() throws SendlyException {
             JsonObject response = client.get("/voice/voices", null);
             return new VoiceListResponse(response);
+        }
+    }
+
+    /**
+     * Call summaries sub-resource (preview). Until the preview is on for the
+     * workspace, both methods fail with 404 {@code call_summaries_not_enabled}.
+     */
+    public static class CallSummaries {
+        private final Sendly client;
+
+        CallSummaries(Sendly client) {
+            this.client = client;
+        }
+
+        /**
+         * Read whether AI notes are written after each answered call.
+         *
+         * @return The setting
+         * @throws SendlyException if the request fails
+         */
+        public VoiceCallSummarySettings get() throws SendlyException {
+            JsonObject response = client.get("/voice/call-summaries", null);
+            return new VoiceCallSummarySettings(response);
+        }
+
+        /**
+         * Switch AI notes on or off. Writing them costs nothing. Needs a live
+         * key and a role that can change settings.
+         *
+         * @param enabled {@code true} to write notes after each answered call
+         * @return The saved setting
+         * @throws SendlyException if the request fails
+         */
+        public VoiceCallSummarySettings update(boolean enabled) throws SendlyException {
+            return update(enabled, null);
+        }
+
+        /**
+         * Switch AI notes on or off, with an idempotency key.
+         *
+         * @param enabled {@code true} to write notes after each answered call
+         * @param options Per-call options (optional idempotency key)
+         * @return The saved setting
+         * @throws SendlyException if the request fails
+         */
+        public VoiceCallSummarySettings update(boolean enabled, IdempotentRequestOptions options) throws SendlyException {
+            JsonObject body = new JsonObject();
+            body.addProperty("enabled", enabled);
+            JsonObject response = client.patch("/voice/call-summaries", body, idempotencyKeyOf(options));
+            return new VoiceCallSummarySettings(response);
         }
     }
 

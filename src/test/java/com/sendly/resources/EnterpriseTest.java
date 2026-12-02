@@ -384,4 +384,50 @@ class EnterpriseTest {
         assertFalse(page.has("pagination"));
         assertFixtureSummary(page);
     }
+
+    @Test
+    void testAgentsOnboard_sendsTheBodyAndIdempotencyKey() throws Exception {
+        mockServer.enqueue(new MockResponse().setResponseCode(202).setBody(
+            "{\"id\":\"onb_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"externalId\":\"crm-42\",\"status\":\"queued\","
+                + "\"apiKey\":null,\"steps\":[],\"error\":null}"));
+
+        JsonObject business = new JsonObject();
+        business.addProperty("businessName", "Ada LLC");
+        JsonObject options = new JsonObject();
+        options.addProperty("externalId", "crm-42");
+        options.addProperty("name", "Ada");
+        options.add("business", business);
+
+        JsonObject result = client.enterprise().agents().onboard(options, "onboard-42");
+
+        RecordedRequest request = mockServer.takeRequest();
+        assertEquals("POST", request.getMethod());
+        assertEquals("/api/v1/enterprise/agents", request.getPath());
+        assertEquals("onboard-42", request.getHeader("Idempotency-Key"));
+        JsonObject sent = JsonParser.parseString(request.getBody().readUtf8()).getAsJsonObject();
+        assertEquals("crm-42", sent.get("externalId").getAsString());
+        assertEquals("Ada LLC", sent.getAsJsonObject("business").get("businessName").getAsString());
+        assertEquals("queued", result.get("status").getAsString());
+    }
+
+    @Test
+    void testAgentsOnboard_needsAnExternalId() {
+        JsonObject options = new JsonObject();
+        options.addProperty("name", "Ada");
+        assertThrows(ValidationException.class, () -> client.enterprise().agents().onboard(options));
+        assertEquals(0, mockServer.getRequestCount());
+    }
+
+    @Test
+    void testAgentsGet_readsTheFailedStep() throws Exception {
+        mockServer.enqueue(TestHelpers.mockSuccess(
+            "{\"id\":\"onb_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"status\":\"failed\",\"steps\":[{\"name\":\"workspace\","
+                + "\"status\":\"failed\",\"error\":{\"code\":\"workspace_limit_reached\",\"message\":\"Full\"}}],"
+                + "\"error\":{\"step\":\"workspace\",\"code\":\"workspace_limit_reached\",\"message\":\"Full\"}}"));
+
+        JsonObject result = client.enterprise().agents().get("onb_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+
+        assertEquals("/api/v1/enterprise/agents/onb_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", mockServer.takeRequest().getPath());
+        assertEquals("workspace_limit_reached", result.getAsJsonObject("error").get("code").getAsString());
+    }
 }

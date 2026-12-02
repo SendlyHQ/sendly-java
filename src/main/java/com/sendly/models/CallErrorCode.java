@@ -113,6 +113,18 @@ public final class CallErrorCode {
     public static final String INSUFFICIENT_PERMISSIONS = "insufficient_permissions";
     /** 500: something went wrong on Sendly's side. */
     public static final String VOICE_INTERNAL_ERROR = "voice_internal_error";
+    /** 404: click-to-call is not switched on for this workspace yet. */
+    public static final String HUMAN_CALLS_NOT_ENABLED = "human_calls_not_enabled";
+    /** 409: only calls placed with connect type {@code browser} can be joined from a browser. */
+    public static final String CALL_NOT_JOINABLE = "call_not_joinable";
+    /** 409: the call has already ended. */
+    public static final String CALL_ENDED = "call_ended";
+    /** 409: the number is on the workspace's do-not-call list. */
+    public static final String DO_NOT_CALL = "do_not_call";
+    /** 422: calls can only be placed between 8am and 9pm in the recipient's local time. */
+    public static final String OUTSIDE_CALLING_HOURS = "outside_calling_hours";
+    /** 409: the call is no longer scheduled: it has already rung or ended. */
+    public static final String CALL_NOT_SCHEDULED = "call_not_scheduled";
 
     private CallErrorCode() {}
 }

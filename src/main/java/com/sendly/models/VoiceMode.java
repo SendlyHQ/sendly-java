@@ -21,6 +21,11 @@ public final class VoiceMode {
     public static final String RING_DASHBOARD = "ring_dashboard";
     /** An AI agent answers. */
     public static final String AGENT = "agent";
+    /**
+     * Calls ring the phone set with {@code numbers().setForwarding(...)}.
+     * Set only through forwarding, not {@code UpdateVoiceNumberRequest}.
+     */
+    public static final String FORWARD = "forward";
 
     private VoiceMode() {}
 }

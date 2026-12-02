@@ -38,6 +38,7 @@ public class CreateVoiceAgentRequest {
     private final String greeting;
     private final String instructions;
     private final VoiceAgentTools tools;
+    private final VoiceAgentHandover handover;
 
     private CreateVoiceAgentRequest(Builder builder) {
         this.name = builder.name;
@@ -49,6 +50,7 @@ public class CreateVoiceAgentRequest {
         this.greeting = builder.greeting;
         this.instructions = builder.instructions;
         this.tools = builder.tools;
+        this.handover = builder.handover;
     }
 
     public String getName() { return name; }
@@ -60,6 +62,7 @@ public class CreateVoiceAgentRequest {
     public String getGreeting() { return greeting; }
     public String getInstructions() { return instructions; }
     public VoiceAgentTools getTools() { return tools; }
+    public VoiceAgentHandover getHandover() { return handover; }
 
     /** Serialize to the JSON body the API expects (camelCase keys). Unset fields are omitted. */
     public JsonObject toJson() {
@@ -73,6 +76,7 @@ public class CreateVoiceAgentRequest {
         if (greeting != null) o.addProperty("greeting", greeting);
         if (instructions != null) o.addProperty("instructions", instructions);
         if (tools != null) o.add("tools", tools.toJson());
+        if (handover != null) o.add("handover", handover.toJson());
         return o;
     }
 
@@ -90,6 +94,7 @@ public class CreateVoiceAgentRequest {
         private String greeting;
         private String instructions;
         private VoiceAgentTools tools;
+        private VoiceAgentHandover handover;
 
         /** The agent's name, 1 to 80 characters. Required. */
         public Builder name(String name) {
@@ -151,6 +156,12 @@ public class CreateVoiceAgentRequest {
         /** What the agent may do on a call. {@code sendSms} defaults to true, {@code transferTo} to none. */
         public Builder tools(VoiceAgentTools tools) {
             this.tools = tools;
+            return this;
+        }
+
+        /** Hand callers to a person (preview); see {@link VoiceAgentHandover}. */
+        public Builder handover(VoiceAgentHandover handover) {
+            this.handover = handover;
             return this;
         }
 

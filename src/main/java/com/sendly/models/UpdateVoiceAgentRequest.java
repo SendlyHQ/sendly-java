@@ -31,6 +31,7 @@ public class UpdateVoiceAgentRequest {
     private final String greeting;
     private final String instructions;
     private final VoiceAgentTools tools;
+    private final VoiceAgentHandover handover;
     private final boolean rotateSigningSecret;
 
     private UpdateVoiceAgentRequest(Builder builder) {
@@ -43,6 +44,7 @@ public class UpdateVoiceAgentRequest {
         this.greeting = builder.greeting;
         this.instructions = builder.instructions;
         this.tools = builder.tools;
+        this.handover = builder.handover;
         this.rotateSigningSecret = builder.rotateSigningSecret;
     }
 
@@ -55,6 +57,7 @@ public class UpdateVoiceAgentRequest {
     public String getGreeting() { return greeting; }
     public String getInstructions() { return instructions; }
     public VoiceAgentTools getTools() { return tools; }
+    public VoiceAgentHandover getHandover() { return handover; }
     public boolean getRotateSigningSecret() { return rotateSigningSecret; }
 
     /** Serialize to the JSON body the API expects (camelCase keys). Unset fields are omitted. */
@@ -69,6 +72,7 @@ public class UpdateVoiceAgentRequest {
         if (greeting != null) o.addProperty("greeting", greeting);
         if (instructions != null) o.addProperty("instructions", instructions);
         if (tools != null) o.add("tools", tools.toJson());
+        if (handover != null) o.add("handover", handover.toJson());
         if (rotateSigningSecret) o.addProperty("rotateSigningSecret", true);
         return o;
     }
@@ -87,6 +91,7 @@ public class UpdateVoiceAgentRequest {
         private String greeting;
         private String instructions;
         private VoiceAgentTools tools;
+        private VoiceAgentHandover handover;
         private boolean rotateSigningSecret;
 
         /** The agent's name, 1 to 80 characters. */
@@ -149,6 +154,12 @@ public class UpdateVoiceAgentRequest {
         /** Tool settings to change; fields you leave unset keep their current values. */
         public Builder tools(VoiceAgentTools tools) {
             this.tools = tools;
+            return this;
+        }
+
+        /** Hand callers to a person (preview); see {@link VoiceAgentHandover}. */
+        public Builder handover(VoiceAgentHandover handover) {
+            this.handover = handover;
             return this;
         }
 

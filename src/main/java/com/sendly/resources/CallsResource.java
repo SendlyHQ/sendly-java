@@ -7,7 +7,12 @@ import com.sendly.exceptions.ValidationException;
 import com.sendly.models.Call;
 import com.sendly.models.CallListResponse;
 import com.sendly.models.CallRecording;
+import com.sendly.models.CallSummary;
 import com.sendly.models.CallConsent;
+import com.sendly.models.CallConnect;
+import com.sendly.models.ClickToCallRequest;
+import com.sendly.models.HumanCall;
+import com.sendly.models.ScheduleCallRequest;
 import com.sendly.models.CreateCallRequest;
 import com.sendly.models.IdempotentRequestOptions;
 import com.sendly.models.ListCallsOptions;
@@ -109,6 +114,197 @@ public class CallsResource {
 
         JsonObject response = client.post("/calls", request.toJson(), idempotencyKeyOf(options));
         return new Call(response);
+    }
+
+    /**
+     * Place a call that a person takes instead of an AI agent. The call is
+     * returned while it rings. With {@code browser()} it carries a join
+     * token for the Sendly calling client in your own web app; with
+     * {@code phone(number)} Sendly rings that phone first and dials the
+     * call's number once it picks up. The same calling hours (8am to 9pm in
+     * the recipient's local time), do-not-call list, lines and daily minutes
+     * apply as for any call, and it is charged at the phone call rate.
+     * Ringing your phone first uses two lines, so that call costs twice the
+     * rate from the moment the lead answers, and counts as two lines and
+     * twice its minutes toward the daily limit.
+     * Requires a live key, the {@code calls:write} scope and click-to-call
+     * switched on for the workspace.
+     *
+     * @param request Who to call and how you join
+     * @return The new call, ringing, with {@code getJoin()} for a browser call
+     * @throws SendlyException if the request fails; 404
+     *         {@code human_calls_not_enabled} until click-to-call is switched
+     *         on, 409 {@code do_not_call} or {@code lines_busy}, 422
+     *         {@code outside_calling_hours}, 428 {@code e911_required}
+     */
+    public HumanCall clickToCall(ClickToCallRequest request) throws SendlyException {
+        return clickToCall(request, null);
+    }
+
+    /**
+     * Place a click-to-call call with per-call options.
+     *
+     * @param request Who to call and how you join
+     * @param options Per-call options (optional idempotency key)
+     * @return The new call, ringing
+     * @throws SendlyException if the request fails
+     */
+    public HumanCall clickToCall(ClickToCallRequest request, IdempotentRequestOptions options) throws SendlyException {
+        if (request == null) {
+            throw new ValidationException("Request is required");
+        }
+        if (request.getTo() == null || request.getTo().trim().isEmpty()) {
+            throw new ValidationException("A destination 'to' is required");
+        }
+        String type = request.getConnectType();
+        if (!CallConnect.BROWSER.equals(type) && !CallConnect.PHONE.equals(type)) {
+            throw new ValidationException("Choose how you join: browser() or phone(number)");
+        }
+        if (CallConnect.PHONE.equals(type)
+                && (request.getConnectNumber() == null || request.getConnectNumber().trim().isEmpty())) {
+            throw new ValidationException("A connect number is required for a phone connect");
+        }
+
+        JsonObject response = client.post("/calls", request.toJson(), idempotencyKeyOf(options));
+        return new HumanCall(response);
+    }
+
+    /**
+     * Schedule a call that rings your phone first, then dials {@code to} once
+     * you pick up, at {@code scheduledAt} (2 minutes to 30 days ahead). The
+     * call is returned with status {@code scheduled} and nothing is dialled
+     * until then. At that time every check runs again (calling hours,
+     * do-not-call list, credits, lines and daily minutes); one that fails
+     * ends the call {@code failed} or {@code cancelled} with a
+     * {@code hangupClass} naming it, and it is not retried. Like any call
+     * that rings your phone first, it uses two lines and costs twice the
+     * phone call rate from the moment {@code to} answers. Requires a live
+     * key, the {@code calls:write} scope and click-to-call switched on for
+     * the workspace.
+     *
+     * @param request Who to call, your phone, and when
+     * @return The scheduled call, with {@code getScheduledAt()}
+     * @throws SendlyException if the request fails; 400
+     *         {@code invalid_request} when {@code scheduledAt} is not 2
+     *         minutes to 30 days ahead, 404 {@code human_calls_not_enabled}
+     *         until click-to-call is switched on, 422
+     *         {@code outside_calling_hours} when either number is outside
+     *         calling hours at {@code scheduledAt}
+     */
+    public HumanCall schedule(ScheduleCallRequest request) throws SendlyException {
+        return schedule(request, null);
+    }
+
+    /**
+     * Schedule a call with per-call options.
+     *
+     * @param request Who to call, your phone, and when
+     * @param options Per-call options (optional idempotency key)
+     * @return The scheduled call
+     * @throws SendlyException if the request fails
+     */
+    public HumanCall schedule(ScheduleCallRequest request, IdempotentRequestOptions options) throws SendlyException {
+        if (request == null) {
+            throw new ValidationException("Request is required");
+        }
+        if (request.getTo() == null || request.getTo().trim().isEmpty()) {
+            throw new ValidationException("A destination 'to' is required");
+        }
+        if (request.getConnectNumber() == null || request.getConnectNumber().trim().isEmpty()) {
+            throw new ValidationException("Your phone is required for a scheduled call: phone(number)");
+        }
+        if (request.getScheduledAt() == null || request.getScheduledAt().trim().isEmpty()) {
+            throw new ValidationException("'scheduledAt' is required");
+        }
+
+        JsonObject response = client.post("/calls", request.toJson(), idempotencyKeyOf(options));
+        return new HumanCall(response);
+    }
+
+    /**
+     * Cancel a scheduled call before it rings. It becomes {@code cancelled}
+     * with {@code hangupClass} "schedule_cancelled"; cancelling it again
+     * returns it as it is. Requires a live key and the {@code calls:write}
+     * scope.
+     *
+     * @param id The call's id
+     * @return The cancelled call
+     * @throws SendlyException if the request fails; 404
+     *         {@code call_not_found}, 409 {@code call_not_scheduled} when the
+     *         call has already rung or ended
+     */
+    public Call cancel(String id) throws SendlyException {
+        return cancel(id, null);
+    }
+
+    /**
+     * Cancel a scheduled call with per-call options.
+     *
+     * @param id      The call's id
+     * @param options Per-call options (optional idempotency key)
+     * @return The cancelled call
+     * @throws SendlyException if the request fails
+     */
+    public Call cancel(String id, IdempotentRequestOptions options) throws SendlyException {
+        requireId(id);
+        JsonObject response = client.post("/calls/" + PathParams.encode(id) + "/cancel", new JsonObject(), idempotencyKeyOf(options));
+        return new Call(response);
+    }
+
+    /**
+     * Move a scheduled call to a new time, while it is still
+     * {@code scheduled}. Requires a live key and the {@code calls:write}
+     * scope.
+     *
+     * @param id          The call's id
+     * @param scheduledAt The new time (ISO 8601 with a time zone), 2 minutes
+     *                    to 30 days ahead
+     * @return The call, still scheduled, with the new {@code scheduledAt}
+     * @throws SendlyException if the request fails; 400
+     *         {@code invalid_request}, 404 {@code call_not_found}, 409
+     *         {@code call_not_scheduled} when the call has already rung or
+     *         ended, 422 {@code outside_calling_hours} when either number is
+     *         outside calling hours at the new time
+     */
+    public Call reschedule(String id, String scheduledAt) throws SendlyException {
+        return reschedule(id, scheduledAt, null);
+    }
+
+    /**
+     * Move a scheduled call to a new time, with per-call options.
+     *
+     * @param id          The call's id
+     * @param scheduledAt The new time (ISO 8601 with a time zone)
+     * @param options     Per-call options (optional idempotency key)
+     * @return The call, still scheduled, with the new {@code scheduledAt}
+     * @throws SendlyException if the request fails
+     */
+    public Call reschedule(String id, String scheduledAt, IdempotentRequestOptions options) throws SendlyException {
+        requireId(id);
+        if (scheduledAt == null || scheduledAt.trim().isEmpty()) {
+            throw new ValidationException("'scheduledAt' is required");
+        }
+        JsonObject body = new JsonObject();
+        body.addProperty("scheduledAt", scheduledAt);
+        JsonObject response = client.patch("/calls/" + PathParams.encode(id), body, idempotencyKeyOf(options));
+        return new Call(response);
+    }
+
+    /**
+     * Get a new join token for a call placed with connect type
+     * {@code browser} for a browser that didn't join before its token expired. Once a browser has joined, leaving ends the call.
+     * Each token lets one browser join this call only and stops working
+     * after ten minutes. Requires a live key and the {@code calls:write} scope.
+     *
+     * @param id The call's id
+     * @return The call, with a new {@code getJoin()}
+     * @throws SendlyException if the request fails; 409
+     *         {@code call_not_joinable} or {@code call_ended}
+     */
+    public HumanCall joinToken(String id) throws SendlyException {
+        requireId(id);
+        JsonObject response = client.post("/calls/" + PathParams.encode(id) + "/token", new JsonObject(), null);
+        return new HumanCall(response);
     }
 
     /**
@@ -277,6 +473,23 @@ public class CallsResource {
         requireId(id);
         JsonObject response = client.get("/calls/" + PathParams.encode(id) + "/recording", null);
         return new CallRecording(response);
+    }
+
+    /**
+     * Fetch a call's AI notes (preview): summary, what the caller wanted,
+     * outcome, next steps, sentiment and any follow-up time. Notes are written
+     * shortly after an answered agent call ends, once call summaries are
+     * switched on with {@code voice().updateCallSummarySettings(true)}.
+     *
+     * @param id The call's id
+     * @return The notes, or their state while they are not ready
+     * @throws SendlyException if the request fails; 404 {@code call_not_found}
+     *         or {@code call_summaries_not_enabled}
+     */
+    public CallSummary summary(String id) throws SendlyException {
+        requireId(id);
+        JsonObject response = client.get("/calls/" + PathParams.encode(id) + "/summary", null);
+        return new CallSummary(response);
     }
 
     private static void requireId(String id) throws ValidationException {

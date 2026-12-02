@@ -1699,6 +1699,111 @@ are 400 `transfer_to_required` (no number given and the agent has none), 402
 `transfer_in_progress`. A `sip` or `websocket` agent answers incoming calls
 only, so `create()` with one is 409 `agent_kind_unsupported`.
 
+### Click-to-call
+
+Place a call that a person takes instead of an AI agent, for a CRM where an
+agent clicks a lead's number. Join it from your own web app, or have Sendly
+ring your phone first and dial the lead once you pick up. The same calling
+hours, do-not-call list, lines and daily minutes apply, `consent()` is
+optional, and the call is charged at the phone call rate.
+Ringing your phone first uses two lines, so that call costs twice the rate from the moment the lead answers, and counts as two lines and twice its minutes toward the daily limit.
+It is switched on
+workspace by workspace; until then these methods throw `NotFoundException`
+with `getApiErrorCode()` `human_calls_not_enabled`.
+
+```java
+// Join from a browser: hand the token and URL to your calling client
+HumanCall call = client.calls().clickToCall(ClickToCallRequest.builder()
+    .to("+15125550142")
+    .browser("Dana")
+    .metadata("leadId", "lead_8812")
+    .build());
+System.out.println(call.getJoin().getExpiresAt()); // ten minutes from now
+
+// If the browser didn't join before the token expired, get a new one
+HumanCall rejoined = client.calls().joinToken(call.getId());
+
+// Or ring your own phone first; the lead rings once you pick up
+HumanCall bridged = client.calls().clickToCall(ClickToCallRequest.builder()
+    .to("+15125550142")
+    .phone("+15125550199")
+    .build());
+System.out.println(bridged.getConnect().getNumber());
+```
+
+`joinToken()` throws 409 `call_not_joinable` for a call not placed with
+`browser()`, and 409 `call_ended` once the call is over.
+
+### Schedule a call
+
+Have Sendly ring your phone at a time you choose, then dial the lead once you
+pick up. `scheduledAt` is an ISO 8601 time with a time zone, from 2 minutes to
+30 days ahead, and both numbers must be inside calling hours then. The call
+comes back with status `scheduled` and nothing is dialled until that time.
+Then every check runs again (calling hours, do-not-call list, credits, lines
+and daily minutes); one that fails ends the call `failed` or `cancelled` with
+a `getHangupClass()` naming it, and it is not retried. It is also cancelled if,
+by then, the key that scheduled it was revoked, the person who scheduled it
+left the workspace or lost permission to place calls, or the account was
+suspended. Like any call that rings
+your phone first, it costs twice the phone call rate from the moment the lead
+answers.
+
+```java
+HumanCall call = client.calls().schedule(ScheduleCallRequest.builder()
+    .to("+15125550142")
+    .phone("+15125550199")
+    .scheduledAt("2026-12-02T15:00:00Z")
+    .remindBySms(true)
+    .build());
+System.out.println(call.getStatus() + " " + call.getScheduledAt()); // scheduled 2026-12-02T15:00:00.000Z
+
+// Move it while it is still scheduled
+Call moved = client.calls().reschedule(call.getId(), "2026-12-03T16:30:00Z");
+
+// Or cancel it: status cancelled, hangupClass schedule_cancelled
+Call cancelled = client.calls().cancel(call.getId());
+```
+
+With `remindBySms(true)`, when your phone doesn't pick up at the scheduled
+time Sendly texts it a reminder from the `from` number (charged like any SMS,
+and only when that number can text yours). `cancel()` and `reschedule()` throw
+409 `call_not_scheduled` once the call has rung or ended; cancelling a call
+that is already cancelled returns it unchanged. Subscribe to
+`call.scheduled` and `call.schedule_cancelled` to follow scheduled calls, and
+list them with `ListCallsOptions.builder().status(CallStatus.SCHEDULED)`.
+
+### Call notes and handover to a person (preview)
+
+Switch call summaries on and Sendly writes notes after each answered agent
+call: a summary, what the caller wanted, the outcome, next steps, sentiment
+and any follow-up time. Writing them costs nothing, and the `call.summarized`
+webhook fires when they are ready. Give an agent a handover and it can put
+the caller on hold, ring a person, brief them, and connect the call once they
+press 1 or say yes; if nobody takes it, the agent offers a call back or a
+text. A connected handover fires `call.transferred`.
+
+Both are in preview: until they are on for the workspace, the summary methods
+fail with 404 `call_summaries_not_enabled` and sending a handover fails with
+403 `handover_not_enabled` (read it with `getApiErrorCode()`).
+
+```java
+client.voice().callSummaries().update(true);
+
+CallSummary notes = client.calls().summary(callId);
+if (notes.isReady()) {
+    System.out.println(notes.getSummary() + " " + notes.getNextSteps());
+}
+
+client.voice().agents().update(agentId, UpdateVoiceAgentRequest.builder()
+    .handover(VoiceAgentHandover.builder()
+        .enabled(true)
+        .number("+15125550142")
+        .whenToHandOver("The caller wants to cancel or asks about billing")
+        .build())
+    .build());
+```
+
 ### Configure voice
 
 `client.voice()` configures everything a call depends on: which numbers take
@@ -1871,6 +1976,68 @@ try {
     }
 }
 ```
+
+### Forward a number's calls
+
+Ring another US or Canadian phone, such as your mobile, when someone calls
+one of your numbers. When nobody answers within the ring time, the caller can
+leave a voicemail (recorded and transcribed onto the call) and get a text back
+from the number. Saving turns forwarding on straight away (voice on, mode
+`forward`) and replaces the settings as a whole, so anything you leave out goes
+back to its default: 25 seconds of ringing, the caller's number as caller ID
+where the carrier network allows it, voicemail on with a greeting that names
+your business, and no missed-call text. Removing forwarding puts the number
+back to ringing your team in the dashboard.
+
+The missed-call text goes out from the number only when it can send texts
+(toll-free verification or a 10DLC campaign) and the caller has not opted out;
+it costs normal SMS credits, and your business name is added in front unless
+the text already has it. Each forwarded minute costs the inbound rate plus the
+outbound rate. Reads need `calls:read`; saving and removing need a live key
+with `calls:write`. Call forwarding is switched on workspace by workspace;
+until it is on for yours these calls return 404 `forwarding_not_enabled`. A
+`forwardTo` that is the number itself, another of your Sendly numbers, or not
+a US or Canadian number returns 400 `invalid_forward_to`. Each call to a
+forwarding number carries `forwarding` (`to`, `outcome`, `voicemailTaken`,
+`missedCallText`) and sends the `call.forwarded`, `call.missed` and
+`call.voicemail` webhooks.
+
+```java
+VoiceForwarding fwd = client.voice().numbers().setForwarding("+15125550123",
+    SetVoiceForwardingRequest.builder()
+        .forwardTo("+15125550199")
+        .ringTimeoutSecs(20)
+        .missedCallTextEnabled(true)
+        .build());
+System.out.println(fwd.isActive() + " " + fwd.getForwardTo()); // true +15125550199
+
+VoiceForwarding current = client.voice().numbers().getForwarding("+15125550123");
+
+// Stop forwarding; returns the VoiceNumber, ringing the dashboard again
+VoiceNumber number = client.voice().numbers().deleteForwarding("+15125550123");
+System.out.println(number.getVoiceMode()); // ring_dashboard
+```
+
+## Embed
+
+Show Sendly components (a conversation, an inbox, the verification status) inside your own app. Create a short-lived session on your server for each page view and put a URL from `getUrls()` in an iframe. The token works for one workspace and the listed components until it expires, and never reveals your API key. Needs the `sms:read` and `sms:send` scopes.
+
+```java
+EmbedSession session = client.embed().createSession(CreateEmbedSessionRequest.builder()
+    .component(EmbedSession.COMPONENT_CONVERSATION)
+    .contactPhone("+15555550123")
+    .allowedOrigin("https://crm.example.com")
+    .expiresInMinutes(15)
+    .accentColor("#2563eb")
+    .appearance("system")
+    .radius("md")
+    .build());
+
+String iframeSrc = session.getUrls().get("conversation");
+System.out.println(session.getExpiresAt() + " " + session.isTestMode());
+```
+
+Components are `conversation` (needs `contactPhone`), `inbox`, `verification-status` and `call-button` (shown disabled until calling from an embed is available). `allowedOrigin` takes 1 to 5 https origins, scheme and host only. `expiresInMinutes` is 15 by default and 60 at most. `readOnly(true)` hides the composer. With an enterprise master key, `workspaceId` targets a workspace the enterprise owns. While embedded components are off for your account, the call throws a `NotFoundException`.
 
 ## Webhooks
 
@@ -2388,6 +2555,56 @@ client waits out any `provision_rate_limit` whose wait is 60 seconds or less,
 which covers the per-minute limit. The hourly one is thrown at once as a
 `RateLimitException` whose `getRetryAfter()` says how long to pause, unless
 less than a minute of its window is left.
+
+### Add an agent (preview)
+
+`client.enterprise().agents().onboard(...)` adds an agent in one request: their workspace, a hosted opt-in page, a
+toll-free number, the toll-free verification, and optionally an invitation and
+an API key. It runs in the background; read progress with `get(id)`. Your account
+needs the feature turned on; until then both calls answer 403
+`feature_disabled`.
+
+Leave out `tollFreeNumber` and a toll-free number is bought, which costs money. Pass the
+number already on the workspace's verification to reuse it.
+
+```java
+JsonObject address = new JsonObject();
+address.addProperty("street", "1 Main St");
+address.addProperty("city", "Austin");
+address.addProperty("state", "TX");
+address.addProperty("zip", "78701");
+
+JsonObject contact = new JsonObject();
+contact.addProperty("firstName", "Ada");
+contact.addProperty("lastName", "Lovelace");
+contact.addProperty("email", "ada@adainsurance.example");
+contact.addProperty("phone", "+15125550100");
+
+JsonObject business = new JsonObject();
+business.addProperty("businessName", "Ada Lovelace Insurance LLC");
+business.addProperty("website", "https://adainsurance.example");
+business.add("address", address);
+business.add("contact", contact);
+business.addProperty("brn", "12-3456789");
+business.addProperty("useCase", "Insurance Services");
+business.addProperty("useCaseSummary", "Policy reminders and quotes for customers who opted in.");
+business.addProperty("sampleMessages", "Hi Ada, your policy renews on 1 Jan. Reply STOP to opt out.");
+
+JsonObject options = new JsonObject();
+options.addProperty("externalId", "crm-agent-42");
+options.addProperty("name", "Ada Lovelace Insurance");
+options.add("business", business);
+
+JsonObject onboarding = client.enterprise().agents().onboard(options, "onboard-crm-agent-42");
+JsonObject status = client.enterprise().agents().get(onboarding.get("id").getAsString());
+System.out.println(status.get("status").getAsString());
+```
+
+The same external id always returns the same onboarding; sent again after a
+failure, it restarts from the failed step. The steps are `workspace`,
+`opt_in_page`, `phone_number`, `verification`, `invitation` and `api_key`. The
+key's secret appears once, on the first read after the `api_key` step
+completes.
 
 ### Workspace Management
 

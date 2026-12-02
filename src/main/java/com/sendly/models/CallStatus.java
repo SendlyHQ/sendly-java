@@ -8,6 +8,8 @@ package com.sendly.models;
  * </p>
  */
 public final class CallStatus {
+    /** Waiting for its {@code scheduledAt}; nothing has been dialled yet. */
+    public static final String SCHEDULED = "scheduled";
     /** The far end is being rung; nothing has been charged yet. */
     public static final String RINGING = "ringing";
     /** Answered and in progress. */

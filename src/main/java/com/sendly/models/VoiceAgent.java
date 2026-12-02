@@ -26,6 +26,7 @@ public class VoiceAgent {
     private final String greeting;
     private final String instructions;
     private final VoiceAgentTools tools;
+    private final VoiceAgentHandover handover;
     private final boolean canSendSms;
     private final int callsHandled;
     private final int avgDurationSecs;
@@ -52,6 +53,8 @@ public class VoiceAgent {
         this.instructions = getStringOrNull(json, "instructions");
         this.tools = json.has("tools") && json.get("tools").isJsonObject()
                 ? new VoiceAgentTools(json.getAsJsonObject("tools")) : null;
+        this.handover = json.has("handover") && json.get("handover").isJsonObject()
+                ? new VoiceAgentHandover(json.getAsJsonObject("handover")) : null;
         this.canSendSms = getBoolean(json, "canSendSms");
         this.callsHandled = getIntOrZero(json, "callsHandled");
         this.avgDurationSecs = getIntOrZero(json, "avgDurationSecs");
@@ -153,6 +156,11 @@ public class VoiceAgent {
     /** What the agent may do on a call. */
     public VoiceAgentTools getTools() {
         return tools;
+    }
+
+    /** The agent's handover to a person (preview), or {@code null} until one is set. */
+    public VoiceAgentHandover getHandover() {
+        return handover;
     }
 
     /** True when the agent holds its own scoped sending key, so {@code tools.sendSms} can send. */

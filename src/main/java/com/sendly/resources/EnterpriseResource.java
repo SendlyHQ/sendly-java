@@ -26,6 +26,7 @@ public class EnterpriseResource {
     private final Settings settings;
     private final Billing billing;
     private final Credits credits;
+    private final Agents agents;
 
     public EnterpriseResource(Sendly client) {
         this.client = client;
@@ -35,6 +36,7 @@ public class EnterpriseResource {
         this.settings = new Settings(client);
         this.billing = new Billing(client);
         this.credits = new Credits(client);
+        this.agents = new Agents(client);
     }
 
     public Workspaces workspaces() {
@@ -59,6 +61,10 @@ public class EnterpriseResource {
 
     public Credits credits() {
         return credits;
+    }
+
+    public Agents agents() {
+        return agents;
     }
 
     public JsonObject getAccount() throws SendlyException {
@@ -721,6 +727,74 @@ public class EnterpriseResource {
             }
 
             return client.post("/enterprise/credits/deposit", body);
+        }
+    }
+
+    /**
+     * Adds agents in one request. Preview: the account needs the feature
+     * turned on, or the API answers 403 {@code feature_disabled}.
+     */
+    public static class Agents {
+        private final Sendly client;
+
+        public Agents(Sendly client) {
+            this.client = client;
+        }
+
+        /**
+         * Adds an agent: their workspace, a hosted opt-in page, a toll-free
+         * number (bought, which costs money, unless {@code tollFreeNumber}
+         * names the one already on the workspace's verification), the
+         * toll-free verification, and optionally an invitation and an API key.
+         * Runs in the background; read progress with {@link #get(String)}.
+         * The same {@code externalId} always returns the same onboarding, and
+         * restarts it from the failed step when it failed.
+         *
+         * @param options The body: externalId, name, business, and optionally
+         *                tollFreeNumber, invite and apiKey
+         * @return The onboarding
+         * @throws SendlyException if the request fails
+         */
+        public JsonObject onboard(JsonObject options) throws SendlyException {
+            return onboard(options, null);
+        }
+
+        /**
+         * Same as {@link #onboard(JsonObject)}, sending your own
+         * Idempotency-Key.
+         *
+         * @param options        The body
+         * @param idempotencyKey 1-255 printable ASCII characters, or null
+         * @return The onboarding
+         * @throws SendlyException if the request fails
+         */
+        public JsonObject onboard(JsonObject options, String idempotencyKey) throws SendlyException {
+            if (options == null) {
+                throw new ValidationException("Onboarding options are required");
+            }
+            if (!options.has("externalId") || options.get("externalId").getAsString().trim().isEmpty()) {
+                throw new ValidationException("externalId is required");
+            }
+            if (!options.has("name") || options.get("name").getAsString().trim().isEmpty()) {
+                throw new ValidationException("name is required");
+            }
+            return client.post("/enterprise/agents", options, idempotencyKey);
+        }
+
+        /**
+         * Reads an onboarding: each step's status and, for a failed step, the
+         * exact error. The first read after the api_key step completes carries
+         * the key's secret in {@code apiKey.key}.
+         *
+         * @param onboardingId The onboarding's id
+         * @return The onboarding
+         * @throws SendlyException if the request fails
+         */
+        public JsonObject get(String onboardingId) throws SendlyException {
+            if (onboardingId == null || onboardingId.isEmpty()) {
+                throw new ValidationException("Onboarding ID is required");
+            }
+            return client.get("/enterprise/agents/" + PathParams.encode(onboardingId), null);
         }
     }
 }
