@@ -212,7 +212,7 @@ public class VoiceResource {
          * Forward a number's calls to another phone, with voicemail and a
          * missed-call text for callers nobody answers. Saving turns
          * forwarding on: voice is switched on and the mode becomes
-         * {@link VoiceMode#FORWARD}. Needs a live key and {@code calls:write}.
+         * {@link com.sendly.models.VoiceMode#FORWARD}. Needs a live key and {@code calls:write}.
          *
          * @param number  The number's id or its E.164 phone number
          * @param request The settings; {@code forwardTo} is required
