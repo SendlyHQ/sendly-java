@@ -78,9 +78,9 @@ public final class CallErrorCode {
     public static final String INSUFFICIENT_CREDITS = "insufficient_credits";
     /** 409: every line in the workspace is in use; try again in a moment. */
     public static final String LINES_BUSY = "lines_busy";
-    /** 429: today's calling limit has been reached. */
+    /** 429: today's calling limit has been reached: the workspace's or platform's minutes, or the from number's calls for the UTC day. */
     public static final String DAILY_CALL_LIMIT = "daily_call_limit";
-    /** 429: too many calls placed in the last minute. */
+    /** 429: too many calls placed in the last minute, or faster than the workspace's calling guardrails allow. */
     public static final String RATE_LIMIT_EXCEEDED = "rate_limit_exceeded";
     /**
      * 429: this address has sent too many invalid API keys, so the key is
