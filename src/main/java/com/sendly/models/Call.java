@@ -39,6 +39,8 @@ public class Call {
     private final int creditsCharged;
     private final String billing;
     private final String hangupClass;
+    private final String endReason;
+    private final Integer sipCode;
     private final String agentKind;
     private final boolean agentFallback;
     private final CallTransfer transfer;
@@ -74,6 +76,8 @@ public class Call {
         this.creditsCharged = getIntOrZero(json, "creditsCharged");
         this.billing = getStringOrNull(json, "billing");
         this.hangupClass = getStringOrNull(json, "hangupClass");
+        this.endReason = getStringOrNull(json, "endReason");
+        this.sipCode = getIntOrNull(json, "sipCode");
         this.agentKind = getStringOrNull(json, "agentKind");
         this.agentFallback = json.has("agentFallback") && !json.get("agentFallback").isJsonNull()
                 && json.get("agentFallback").getAsBoolean();
@@ -117,6 +121,10 @@ public class Call {
 
     private static String getStringOrNull(JsonObject json, String key) {
         return json.has(key) && !json.get(key).isJsonNull() ? json.get(key).getAsString() : null;
+    }
+
+    private static Integer getIntOrNull(JsonObject json, String key) {
+        return json.has(key) && !json.get(key).isJsonNull() ? Integer.valueOf(json.get(key).getAsInt()) : null;
     }
 
     private static int getIntOrZero(JsonObject json, String key) {
@@ -232,6 +240,28 @@ public class Call {
     }
 
     /**
+     * How the call ended on the phone network, or {@code null} while live:
+     * {@code "completed"}, {@code "busy"}, {@code "declined"},
+     * {@code "no_answer"}, {@code "unavailable"}, {@code "invalid_number"},
+     * {@code "blocked"} (refused by the called party's phone company, usually
+     * as suspected spam), {@code "rejected"}, {@code "network_error"},
+     * {@code "cancelled"}, {@code "not_placed"} or {@code "ended"}. A value
+     * added later is returned as sent.
+     */
+    public String getEndReason() {
+        return endReason;
+    }
+
+    /**
+     * The phone network's final response code when an outgoing call was not
+     * answered, such as 486, 480 or 608. {@code null} while live, once
+     * answered, or when none was received.
+     */
+    public Integer getSipCode() {
+        return sipCode;
+    }
+
+    /**
      * Which kind of agent answered: {@code "sendly"}, or one of your own
      * ({@code "custom_llm"}, {@code "sip"}, {@code "websocket"}); see
      * {@link VoiceAgentKind}. {@code null} when no agent handled the call. A
@@ -260,7 +290,7 @@ public class Call {
     /**
      * What happened to a call the number forwarded to another phone, or
      * {@code null} for any other call: {@code to}, {@code outcome},
-     * {@code voicemailTaken} and {@code missedCallText}.
+     * {@code voicemailTaken}, {@code missedCallText} and {@code sipCode}.
      */
     public JsonObject getForwarding() {
         return forwarding;
@@ -330,6 +360,8 @@ public class Call {
                 ", durationSecs=" + durationSecs +
                 ", creditsCharged=" + creditsCharged +
                 ", hangupClass='" + hangupClass + '\'' +
+                ", endReason='" + endReason + '\'' +
+                ", sipCode=" + sipCode +
                 ", agentKind='" + agentKind + '\'' +
                 '}';
     }

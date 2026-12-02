@@ -1624,6 +1624,7 @@ if (page.hasMore()) { /* fetch offset(page.getOffset() + page.getLimit()) */ }
 // Inspect one call. Agent-handled calls carry their transcript.
 Call finished = client.calls().get(call.getId());
 System.out.println(finished.getStatus() + " " + finished.getHangupClass());
+System.out.println(finished.getEndReason() + " " + finished.getSipCode()); // e.g. busy 486, blocked 608
 if (finished.getTranscript() != null) {
     for (CallTranscriptLine line : finished.getTranscript()) {
         System.out.println(line.getSpeaker() + ": " + line.getText());

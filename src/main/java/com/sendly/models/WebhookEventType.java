@@ -58,6 +58,7 @@ public enum WebhookEventType {
     NUMBER_FAILED("number.failed"),
     NUMBER_REQUIREMENTS_REQUIRED("number.requirements_required"),
     NUMBER_RELEASED("number.released"),
+    NUMBER_HEALTH_CHANGED("number.health_changed"),
     WHATSAPP_ACCOUNT_CONNECTED("whatsapp_account.connected"),
     WHATSAPP_ACCOUNT_FAILED("whatsapp_account.failed"),
     WHATSAPP_TEMPLATE_APPROVED("whatsapp_template.approved"),
