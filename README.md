@@ -2038,7 +2038,7 @@ String iframeSrc = session.getUrls().get("conversation");
 System.out.println(session.getExpiresAt() + " " + session.isTestMode());
 ```
 
-Components are `conversation` (needs `contactPhone`), `inbox`, `verification-status` and `call-button` (shown disabled until calling from an embed is available). `allowedOrigin` takes 1 to 5 https origins, scheme and host only. `expiresInMinutes` is 15 by default and 60 at most. `readOnly(true)` hides the composer. With an enterprise master key, `workspaceId` targets a workspace the enterprise owns. While embedded components are off for your account, the call throws a `NotFoundException`.
+Components are `conversation` (needs `contactPhone`), `inbox`, `verification-status` and `call-button` (a phone that calls the contact from the browser; needs the `calls:write` scope and an iframe that allows the microphone). `allowedOrigin` takes 1 to 5 https origins, scheme and host only. `expiresInMinutes` is 15 by default and 60 at most. `readOnly(true)` hides the composer. With an enterprise master key, `workspaceId` targets a workspace the enterprise owns. While embedded components are off for your account, the call throws a `NotFoundException`.
 
 ## Webhooks
 
