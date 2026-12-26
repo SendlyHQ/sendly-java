@@ -914,6 +914,7 @@ TenDlcBrand brand = client.tenDlc().createBrand(CreateTenDlcBrandRequest.builder
     .legalName("Acme Holdings LLC")
     .ein("12-3456789")
     .entityType("PRIVATE_PROFIT")
+    .vertical("TECHNOLOGY")
     .website("https://acme.example")
     .email("ops@acme.example")
     .street("1 Main St").city("Chicago").state("IL").postalCode("60601").country("US")
